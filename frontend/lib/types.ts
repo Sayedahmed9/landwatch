@@ -150,6 +150,12 @@ export interface ModelInfo {
   trained_on?: string | null;
   n_train?: number;
   features?: string[];
+  stage_baselines?: Record<string, number>;
+  baseline_source?: string;
+  regression_metrics?: {
+    mae_days?: number;
+    interval_coverage?: number;
+  } | null;
   metrics?: {
     selected?: ModelMetricsSummary;
     baseline?: ModelMetricsSummary;
@@ -157,4 +163,32 @@ export interface ModelInfo {
   } | null;
   disclaimer?: string;
   note?: string;
+}
+
+export interface AdminFlag {
+  id: number;
+  project_id: number;
+  project_name: string;
+  location: string;
+  current_stage: string;
+  note: string | null;
+  status: "open" | "resolved" | string;
+  created_at: string | null;
+}
+
+export interface AuditEntry {
+  id: number;
+  action: string;
+  entity_type: string;
+  entity_id: number | null;
+  details: Record<string, unknown> | null;
+  timestamp: string | null;
+}
+
+export interface DataSourceItem {
+  id: number;
+  name: string;
+  type: string;
+  last_validated_at: string | null;
+  coverage_notes: string | null;
 }

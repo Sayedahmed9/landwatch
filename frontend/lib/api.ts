@@ -1,5 +1,8 @@
 import type {
+  AdminFlag,
+  AuditEntry,
   CurrentFeatures,
+  DataSourceItem,
   Flag,
   ModelInfo,
   NewProjectEstimate,
@@ -189,6 +192,62 @@ export async function updateLitigation(
   });
   if (!res.ok) throw new Error(await describeError(res, "Could not update the case"));
   return res.json();
+}
+
+/** GET /admin/flags — all officer review flags across projects. */
+export async function fetchAllFlags(): Promise<AdminFlag[]> {
+  try {
+    const res = await fetch(`${API_URL}/admin/flags`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+/** PATCH /admin/flags/{id} — resolve or reopen a review flag. */
+export async function updateFlagStatus(
+  flagId: number,
+  status: "open" | "resolved"
+): Promise<{ id: number; status: string }> {
+  const res = await fetch(`${API_URL}/admin/flags/${flagId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) throw new Error(await describeError(res, "Could not update flag"));
+  return res.json();
+}
+
+/** GET /admin/audit — recent audit log entries. */
+export async function fetchAuditLogs(limit = 50): Promise<AuditEntry[]> {
+  try {
+    const res = await fetch(`${API_URL}/admin/audit?limit=${limit}`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+/** GET /admin/data-sources — registered data sources. */
+export async function fetchDataSources(): Promise<DataSourceItem[]> {
+  try {
+    const res = await fetch(`${API_URL}/admin/data-sources`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
 }
 
 async function describeError(res: Response, fallback: string): Promise<string> {

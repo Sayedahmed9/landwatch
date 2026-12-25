@@ -1,16 +1,13 @@
-"""Interim rule-based risk scoring.
+"""Interim rule-based risk scoring and auto-dispatch to the trained model.
 
-PLACEHOLDER — this stands in for the trained model until it lands. Because it is a
-plain weighted rule, its factor breakdown is exact by construction, not estimated.
-When XGBoost arrives, replace `score_features` and swap the returned `factors` for
-SHAP values; the return shape and every caller stay unchanged.
+When the trained model artifact is available, `score_project_auto` uses it (with
+SHAP explanations and recomputed recommendations for what-if overrides). Otherwise
+it falls back to the deterministic weighted rule below.
 """
 from datetime import datetime, timezone
 
 from app.factor_config import recommend
 
-# Rough statutory/expected days per stage — placeholder until the mentor confirms
-# the delay-label definition (prd.md §9).
 STAGE_EXPECTED_DAYS = {"3A": 60, "3C": 90, "3D": 120, "3G": 90, "3H": 60, "3E": 45}
 
 WEIGHT_STAGE_OVERRUN = 0.45
@@ -19,9 +16,16 @@ WEIGHT_COMPENSATION = 0.25
 
 MODEL_VERSION = "rule-based-placeholder-v0"
 
-# The only inputs an officer can realistically move (prd.md §9). The what-if
-# simulator exposes exactly these.
 ACTIONABLE_FEATURES = ("days_in_current_stage", "open_litigations", "compensation_pct")
+
+NEUTRAL_COMPENSATION_PCT = 58.0
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    """Normalize naive datetimes (e.g., from SQLite) to UTC-aware datetimes."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def days_in_current_stage(project) -> int:
@@ -32,20 +36,14 @@ def days_in_current_stage(project) -> int:
     )
     if open_stage is None:
         return 0
-    return max((datetime.now(timezone.utc) - open_stage.entered_at).days, 0)
-
-
-# Median compensation in the training set. Used when a project has NO compensation
-# record at all — "not recorded yet" is not the same as "nothing disbursed", and
-# scoring absence as 0% makes every newly created project look Critical.
-NEUTRAL_COMPENSATION_PCT = 58.0
+    return max((datetime.now(timezone.utc) - _ensure_utc(open_stage.entered_at)).days, 0)
 
 
 def latest_compensation_pct(project):
     """Most recent compensation percentage, or None when nothing is recorded."""
     if not project.compensation_records:
         return None
-    return max(project.compensation_records, key=lambda c: c.updated_at).compensation_pct
+    return max(project.compensation_records, key=lambda c: _ensure_utc(c.updated_at)).compensation_pct
 
 
 def open_litigation_count(project) -> int:
@@ -73,13 +71,12 @@ def current_features(project) -> dict:
 
 
 def score_features(features: dict, stage: str) -> dict:
-    """Score one feature vector. Swap this body for the trained model."""
+    """Deterministic fallback scoring when no trained model artifact is available."""
     days = max(float(features.get("days_in_current_stage", 0)), 0.0)
     litigations = max(float(features.get("open_litigations", 0)), 0.0)
     compensation = min(max(float(features.get("compensation_pct", 0)), 0.0), 100.0)
     expected = STAGE_EXPECTED_DAYS.get(stage, 90)
 
-    # Each component is normalised to 0..1, then weighted.
     overrun = min(days / expected / 2, 1.0) if expected else 0.0
     litigation_load = min(litigations / 3, 1.0)
     compensation_gap = max(0.0, (100 - compensation) / 100)
@@ -137,7 +134,7 @@ def score_features(features: dict, stage: str) -> dict:
 
 
 def score_project(project, overrides: dict | None = None) -> dict:
-    """Score a project, optionally with what-if overrides applied to its features."""
+    """Score a project using the interim rule, optionally with what-if overrides."""
     features = current_features(project)
     if overrides:
         features.update({k: v for k, v in overrides.items() if k in features and v is not None})
@@ -147,8 +144,7 @@ def score_project(project, overrides: dict | None = None) -> dict:
 def score_project_auto(project, overrides: dict | None = None) -> dict:
     """Preferred entry point: trained model when one exists, interim rule otherwise.
 
-    What-if overrides apply to either path — the model re-scores a modified feature
-    row exactly as the rule re-scores modified inputs.
+    What-if overrides recompute probability, SHAP factors, and recommendations.
     """
     from app import model as trained_model
 
@@ -158,22 +154,16 @@ def score_project_auto(project, overrides: dict | None = None) -> dict:
     if not overrides:
         return trained_model.predict(project)
 
-    # Apply overrides on top of the model's feature row, then re-score.
-    import pandas as pd
-
-    artifact = trained_model.load_artifact()
     features = trained_model.extract_features(project)
     for key, value in overrides.items():
         if key in features and value is not None:
             features[key] = float(value)
-    # Keep derived features consistent with the overridden days-in-stage.
     expected = STAGE_EXPECTED_DAYS.get(project.current_stage, 90)
     if expected:
         features["stage_overrun_ratio"] = round(features["days_in_current_stage"] / expected, 3)
 
-    row = pd.DataFrame([features])[artifact["features"]]
-    probability = float(artifact["pipeline"].predict_proba(row)[0, 1])
-    base = trained_model.predict(project)
-    base["risk_class"] = trained_model._risk_class(probability)
-    base["probability"] = round(probability, 4)
-    return base
+    return trained_model.score_features_with_shap(
+        features,
+        project.current_stage,
+        missing_inputs(project),
+    )

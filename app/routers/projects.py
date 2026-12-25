@@ -1,11 +1,13 @@
+import json
+from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, selectinload
 
-from app.database import get_db
+from app.database import _NullSession, get_db
 from app.models import AuditLog, PredictionResult, Project, ProjectFlag, ShapExplanation, WhatIfScenario
-from app.risk import current_features, score_project_auto as score_project
+from app.risk import _ensure_utc, current_features, score_project_auto as score_project
 from app.schemas import FlagOut, FlagRequest, Prediction, ProjectDetailOut, ProjectOut, WhatIfRequest, WhatIfResponse
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -16,6 +18,22 @@ SCENARIO_DISCLAIMER = (
     "Scenario only — a hypothetical re-score, not a prediction of what will happen "
     "and not a guarantee. No project record has been changed."
 )
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+_MOCK_PATH = _REPO_ROOT / "frontend" / "public" / "mock-projects.json"
+
+
+def _load_mock_projects() -> list:
+    """Read mock-projects.json as a fallback when no DB engine is available."""
+    try:
+        with open(_MOCK_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _db_available(db) -> bool:
+    return not isinstance(db, _NullSession)
 
 
 def _load(db: Session):
@@ -28,6 +46,11 @@ def _load(db: Session):
 
 
 def _get_or_404(db: Session, project_id: int) -> Project:
+    if not _db_available(db):
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable. Set DATABASE_URL in .env or check local SQLite permissions.",
+        )
     project = _load(db).filter(Project.project_id == project_id).first()
     if project is None:
         raise HTTPException(status_code=404, detail=f"Project {project_id} not found")
@@ -35,7 +58,6 @@ def _get_or_404(db: Session, project_id: int) -> Project:
 
 
 def _persist_prediction(db: Session, project: Project, result: dict) -> PredictionResult:
-    """Store a prediction and its factor breakdown for audit and trend display."""
     record = PredictionResult(
         project_id=project.project_id,
         model_version=result["model_version"],
@@ -60,7 +82,6 @@ def _persist_prediction(db: Session, project: Project, result: dict) -> Predicti
 
 
 def _audit(db: Session, action: str, entity_type: str, entity_id: int, details: dict) -> None:
-    # user_id stays null until auth exists — the column is nullable for exactly that reason.
     db.add(AuditLog(action=action, entity_type=entity_type, entity_id=entity_id, details=details))
 
 
@@ -72,6 +93,28 @@ def list_projects(
     location: Optional[str] = None,
     sort: str = Query("risk", pattern="^(risk|created_at|name)$"),
 ):
+    if not _db_available(db):
+        mock = _load_mock_projects()
+        if sector:
+            mock = [p for p in mock if p.get("sector") == sector]
+        if stage:
+            mock = [p for p in mock if p.get("current_stage") == stage]
+        if location:
+            mock = [p for p in mock if p.get("location") == location]
+        if sort == "risk":
+            mock.sort(
+                key=lambda r: (
+                    RISK_ORDER.get(r.get("prediction", {}).get("risk_class", "Low"), 0),
+                    r.get("prediction", {}).get("probability", 0),
+                ),
+                reverse=True,
+            )
+        elif sort == "created_at":
+            mock.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+        else:
+            mock.sort(key=lambda r: r.get("name", ""))
+        return mock
+
     query = _load(db)
     if sector:
         query = query.filter(Project.sector == sector)
@@ -86,7 +129,10 @@ def list_projects(
     ]
 
     if sort == "risk":
-        rows.sort(key=lambda r: (RISK_ORDER[r.prediction.risk_class], r.prediction.probability), reverse=True)
+        rows.sort(
+            key=lambda r: (RISK_ORDER.get(r.prediction.risk_class, 0), r.prediction.probability),
+            reverse=True,
+        )
     elif sort == "created_at":
         rows.sort(key=lambda r: r.created_at, reverse=True)
     else:
@@ -102,7 +148,7 @@ def get_project(project_id: int, db: Session = Depends(get_db)):
             **project.__dict__,
             "prediction": score_project(project),
             "current_features": current_features(project),
-            "stage_history": sorted(project.stage_history, key=lambda s: s.entered_at),
+            "stage_history": sorted(project.stage_history, key=lambda s: _ensure_utc(s.entered_at)),
             "litigations": project.litigations,
             "compensation_records": project.compensation_records,
         }
@@ -111,10 +157,6 @@ def get_project(project_id: int, db: Session = Depends(get_db)):
 
 @router.get("/{project_id}/predict", response_model=Prediction)
 def predict(project_id: int, db: Session = Depends(get_db)):
-    """Current risk for one project (technicaldesign.md §3).
-
-    Served by the interim rule in app/risk.py until the trained model lands.
-    """
     project = _get_or_404(db, project_id)
     result = score_project(project)
     _persist_prediction(db, project, result)
@@ -124,18 +166,12 @@ def predict(project_id: int, db: Session = Depends(get_db)):
 
 @router.get("/{project_id}/explain", response_model=List[dict])
 def explain(project_id: int, db: Session = Depends(get_db)):
-    """Top contributing factors behind the current prediction.
-
-    Explainability-by-default (technicaldesign.md §5): no High/Critical score is
-    shown without this. Returns rule contributions today, SHAP values later.
-    """
     project = _get_or_404(db, project_id)
     return score_project(project)["factors"]
 
 
 @router.post("/{project_id}/what-if", response_model=WhatIfResponse)
 def what_if(project_id: int, payload: WhatIfRequest, db: Session = Depends(get_db)):
-    """Re-score against modified features. Stored as a scenario, never as fact."""
     project = _get_or_404(db, project_id)
     overrides = payload.model_dump(exclude_none=True)
     if not overrides:
@@ -173,7 +209,6 @@ def what_if(project_id: int, payload: WhatIfRequest, db: Session = Depends(get_d
 
 @router.post("/{project_id}/flag", response_model=FlagOut, status_code=201)
 def flag_project(project_id: int, payload: FlagRequest, db: Session = Depends(get_db)):
-    """Flag for investigation, with the model's rationale attached (PRD §6)."""
     project = _get_or_404(db, project_id)
     result = score_project(project)
     prediction = _persist_prediction(db, project, result)
@@ -189,7 +224,7 @@ def flag_project(project_id: int, payload: FlagRequest, db: Session = Depends(ge
     _audit(db, "flag_for_review", "project", project.project_id, {
         "risk_class": result["risk_class"],
         "probability": result["probability"],
-        "top_factor": result["factors"][0]["feature"],
+        "top_factor": result["factors"][0]["feature"] if result["factors"] else None,
         "note": payload.note,
     })
     db.commit()

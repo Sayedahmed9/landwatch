@@ -1,6 +1,7 @@
 import type {
   CurrentFeatures,
   Flag,
+  ModelInfo,
   NewProjectEstimate,
   Project,
   ProjectCreatePayload,
@@ -10,36 +11,42 @@ import type {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-/**
- * Fetch projects from FastAPI GET /projects (technicaldesign.md §3).
- * Falls back to local mock JSON when API is unavailable — matches
- * docs/05_Data_Model.md Project shape.
- */
+/** Fetch projects from FastAPI GET /projects with mock fallback if API is offline. */
 export async function fetchProjects(): Promise<{ projects: Project[]; source: "api" | "mock" }> {
-  // Try live API first — endpoint per technicaldesign.md §3: GET /projects
   try {
     const res = await fetch(`${API_URL}/projects`, {
-      // Disable Next.js fetch cache for dashboard data
       cache: "no-store",
       headers: { Accept: "application/json" },
     });
     if (res.ok) {
       const data = await res.json();
-      // Support both { projects: [...] } and bare array responses
       const projects: Project[] = Array.isArray(data) ? data : data.projects ?? data;
       if (Array.isArray(projects)) {
         return { projects, source: "api" };
       }
     }
   } catch {
-    // Network error — fall through to mock
+    // Network error — fall through to mock JSON
   }
 
-  // Mock fallback: public/mock-projects.json (5 fake Projects, datamodel.md shape)
   const mockRes = await fetch("/mock-projects.json", { cache: "no-store" });
   if (!mockRes.ok) throw new Error("Failed to load mock projects");
   const mockProjects: Project[] = await mockRes.json();
   return { projects: mockProjects, source: "mock" };
+}
+
+/** GET /admin/model — live model version, DB mode, and metrics. */
+export async function fetchModelInfo(): Promise<ModelInfo | null> {
+  try {
+    const res = await fetch(`${API_URL}/admin/model`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
 }
 
 /** GET /projects/{id} — full detail incl. stage history and what-if baseline. */
@@ -49,8 +56,22 @@ export async function fetchProject(id: number): Promise<ProjectDetail> {
     headers: { Accept: "application/json" },
   });
   if (res.status === 404) throw new Error(`Project ${id} not found`);
-  if (!res.ok) throw new Error(`API returned ${res.status}. Is the FastAPI server running?`);
+  if (!res.ok) throw new Error(await describeError(res, `API returned ${res.status}`));
   return res.json();
+}
+
+/** GET /projects/{id}/flags — saved review flags for a project. */
+export async function fetchFlags(id: number): Promise<Flag[]> {
+  try {
+    const res = await fetch(`${API_URL}/projects/${id}/flags`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
 }
 
 /** POST /projects/{id}/what-if — scenario re-score, never persisted as fact. */
@@ -63,7 +84,7 @@ export async function runWhatIf(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(overrides),
   });
-  if (!res.ok) throw new Error(`What-if failed (${res.status})`);
+  if (!res.ok) throw new Error(await describeError(res, "What-if failed"));
   return res.json();
 }
 
@@ -74,7 +95,7 @@ export async function flagProject(id: number, note: string): Promise<Flag> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ note }),
   });
-  if (!res.ok) throw new Error(`Flag failed (${res.status})`);
+  if (!res.ok) throw new Error(await describeError(res, "Flag failed"));
   return res.json();
 }
 
@@ -87,7 +108,7 @@ export async function estimateNewProject(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(`Estimate failed (${res.status}). Is the API running?`);
+  if (!res.ok) throw new Error(await describeError(res, "Estimate failed. Is the API running?"));
   return res.json();
 }
 
@@ -170,13 +191,12 @@ export async function updateLitigation(
   return res.json();
 }
 
-/** FastAPI puts the useful message in `detail`; surface it instead of a bare status. */
 async function describeError(res: Response, fallback: string): Promise<string> {
   try {
     const body = await res.json();
     if (typeof body?.detail === "string") return body.detail;
   } catch {
-    // non-JSON body — fall through
+    // non-JSON body
   }
   return `${fallback} (${res.status})`;
 }

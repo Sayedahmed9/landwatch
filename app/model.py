@@ -1,34 +1,49 @@
 """Load the trained model and serve predictions with SHAP explanations.
 
-Falls back to the rule in app/risk.py when no artifact is present, so the API works
-on a fresh clone before anyone has run `python -m ml.train`.
+Falls back to the rule in app/risk.py when no artifact is present or when a saved
+artifact cannot be unpickled under the installed scikit-learn version.
 """
+import logging
 import os
+from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
 
-ARTIFACT_PATH = os.getenv("MODEL_ARTIFACT", "ml/artifacts/model.joblib")
+from app.factor_config import phrase_for, recommend
+
+logger = logging.getLogger(__name__)
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+ARTIFACT_PATH = Path(os.getenv("MODEL_ARTIFACT", str(_REPO_ROOT / "ml" / "artifacts" / "model.joblib")))
 
 STAGE_SEQUENCE = ["3A", "3C", "3D", "3G", "3H", "3E"]
 STAGE_EXPECTED_DAYS = {"3A": 60, "3C": 90, "3D": 120, "3G": 90, "3H": 60, "3E": 45}
-
-# Phrasing and recommendation rules live in one reviewable config (V2 contract, Gaps 2-3).
-from app.factor_config import phrase_for, recommend  # noqa: E402
 
 _artifact = None
 _load_attempted = False
 
 
 def load_artifact():
-    """Load once, lazily. Returns None when no model has been trained yet."""
+    """Load once, lazily. Returns None when no compatible model artifact is available."""
     global _artifact, _load_attempted
     if _load_attempted:
         return _artifact
     _load_attempted = True
-    if os.path.exists(ARTIFACT_PATH):
+    if not ARTIFACT_PATH.exists():
+        logger.warning("No trained model artifact found at %s — using interim rule.", ARTIFACT_PATH)
+        return None
+    try:
         _artifact = joblib.load(ARTIFACT_PATH)
+        logger.info("Loaded model artifact %s from %s.", _artifact.get("model_version"), ARTIFACT_PATH)
+    except Exception as exc:
+        logger.warning(
+            "Failed to load model artifact %s (%s) — falling back to interim rule. Run `python -m ml.train` to rebuild.",
+            ARTIFACT_PATH,
+            exc,
+        )
+        _artifact = None
     return _artifact
 
 
@@ -43,6 +58,7 @@ def extract_features(project) -> dict:
     """
     from app.risk import (
         NEUTRAL_COMPENSATION_PCT,
+        _ensure_utc,
         days_in_current_stage,
         latest_compensation_pct,
         open_litigation_count,
@@ -55,9 +71,13 @@ def extract_features(project) -> dict:
 
     closed = [s for s in project.stage_history if s.exited_at is not None]
     prior_avg = (
-        sum((s.exited_at - s.entered_at).days for s in closed) / len(closed) if closed else 0.0
+        sum(max((_ensure_utc(s.exited_at) - _ensure_utc(s.entered_at)).days, 0) for s in closed)
+        / len(closed)
+        if closed
+        else 0.0
     )
 
+    compensation = latest_compensation_pct(project)
     return {
         "paf_count": float(project.paf_count or 0),
         "area": float(project.area or 0),
@@ -65,10 +85,7 @@ def extract_features(project) -> dict:
         "resolved_litigations": float(
             sum(1 for lit in project.litigations if lit.status != "pending")
         ),
-        "compensation_pct": float(
-            NEUTRAL_COMPENSATION_PCT if latest_compensation_pct(project) is None
-            else latest_compensation_pct(project)
-        ),
+        "compensation_pct": float(NEUTRAL_COMPENSATION_PCT if compensation is None else compensation),
         "days_in_current_stage": float(days),
         "prior_stage_avg_days": float(round(prior_avg, 1)),
         "stage_overrun_ratio": float(round(days / expected, 3)) if expected else 0.0,
@@ -87,7 +104,7 @@ def _risk_class(probability: float) -> str:
     return "Critical"
 
 
-def _collapse_shap(shap_row, encoded_names, features: dict) -> list:
+def _collapse_shap(shap_row, encoded_names, features: dict) -> dict[str, float]:
     """Map encoded feature contributions back to the original columns.
 
     One-hot columns for the same source feature are summed, so the officer sees
@@ -95,22 +112,23 @@ def _collapse_shap(shap_row, encoded_names, features: dict) -> list:
     """
     totals: dict[str, float] = {}
     for name, value in zip(encoded_names, shap_row):
-        # ColumnTransformer names look like "num__compensation_pct" / "cat__current_stage_3G"
         bare = name.split("__", 1)[-1]
         source = next((f for f in features if bare == f or bare.startswith(f + "_")), bare)
         totals[source] = totals.get(source, 0.0) + float(value)
     return totals
 
 
-def predict(project) -> dict:
-    """Risk class, probability and SHAP factors for one project."""
+def score_features_with_shap(
+    features: dict,
+    stage: str,
+    missing: list[str] | None = None,
+) -> dict:
+    """Run the loaded ML pipeline + SHAP explainer on one feature dict."""
     artifact = load_artifact()
     if artifact is None:
         raise RuntimeError("No trained model artifact — run `python -m ml.train`")
 
-    features = extract_features(project)
     row = pd.DataFrame([features])[artifact["features"]]
-
     pipeline = artifact["pipeline"]
     probability = float(pipeline.predict_proba(row)[0, 1])
 
@@ -118,13 +136,11 @@ def predict(project) -> dict:
     transformed = prep.transform(row)
     shap_values = artifact["explainer"](transformed)
     values = np.asarray(shap_values.values)[0]
-    # Binary classifiers can return (n_features, 2) — keep the delayed-class column.
     if values.ndim > 1:
         values = values[:, -1]
 
     totals = _collapse_shap(values, artifact["feature_names_out"], features)
 
-    stage = project.current_stage
     factors = []
     for name, contribution in totals.items():
         raw = features.get(name, 0)
@@ -136,11 +152,7 @@ def predict(project) -> dict:
             "explanation": phrase_for(name, numeric, stage),
         })
 
-    # Rank by absolute impact, but keep the sign — SHAP factors can lower risk too.
     factors.sort(key=lambda f: abs(f["contribution"]), reverse=True)
-
-    from app.risk import missing_inputs
-
     risk_class = _risk_class(probability)
     top_factors = factors[:6]
     return {
@@ -149,6 +161,14 @@ def predict(project) -> dict:
         "factors": top_factors,
         "model_version": artifact["model_version"],
         "is_mock_prediction": False,
-        "missing_inputs": missing_inputs(project),
+        "missing_inputs": list(missing or []),
         "recommendations": recommend(features, top_factors, risk_class),
     }
+
+
+def predict(project) -> dict:
+    """Risk class, probability and SHAP factors for one project."""
+    from app.risk import missing_inputs
+
+    features = extract_features(project)
+    return score_features_with_shap(features, project.current_stage, missing_inputs(project))

@@ -7,6 +7,8 @@
     "area": 142.5,
     "paf_count": 312,
     "current_stage": "3D",
+    "latitude": 21.1458,
+    "longitude": 79.0882,
     "created_at": "2024-02-15T08:30:00Z",
     "prediction": {
       "risk_class": "High",
@@ -32,7 +34,26 @@
         }
       ],
       "model_version": "rule-based-placeholder-v0",
-      "is_mock_prediction": true
+      "is_mock_prediction": true,
+      "missing_inputs": [],
+      "recommendations": [
+        {
+          "id": "compensation_followup",
+          "action": "Follow up on outstanding compensation",
+          "detail": "Most of the award is disbursed. Identify the remaining beneficiaries before the balance becomes the reason the stage cannot close.",
+          "owner": "Competent Authority (LA)",
+          "severity": 3,
+          "triggered_by": "compensation_pct"
+        },
+        {
+          "id": "legal_review",
+          "action": "Review open disputes before they multiply",
+          "detail": "A small number of cases is still tractable. Check whether they share a cause that can be settled once rather than case by case.",
+          "owner": "Competent Authority (LA)",
+          "severity": 3,
+          "triggered_by": "open_litigations"
+        }
+      ]
     }
   },
   {
@@ -43,6 +64,8 @@
     "area": 89.3,
     "paf_count": 187,
     "current_stage": "3A",
+    "latitude": 25.3176,
+    "longitude": 82.9739,
     "created_at": "2024-06-10T10:00:00Z",
     "prediction": {
       "risk_class": "Low",
@@ -68,7 +91,9 @@
         }
       ],
       "model_version": "rule-based-placeholder-v0",
-      "is_mock_prediction": true
+      "is_mock_prediction": true,
+      "missing_inputs": [],
+      "recommendations": []
     }
   },
   {
@@ -79,6 +104,8 @@
     "area": 210.0,
     "paf_count": 445,
     "current_stage": "3G",
+    "latitude": 21.1702,
+    "longitude": 72.8311,
     "created_at": "2023-11-03T09:15:00Z",
     "prediction": {
       "risk_class": "Critical",
@@ -104,7 +131,26 @@
         }
       ],
       "model_version": "rule-based-placeholder-v0",
-      "is_mock_prediction": true
+      "is_mock_prediction": true,
+      "missing_inputs": [],
+      "recommendations": [
+        {
+          "id": "compensation_verification",
+          "action": "Prioritise compensation verification",
+          "detail": "Disbursement is the single input an officer can move most directly. Verify the beneficiary list and release blocked payments first.",
+          "owner": "Competent Authority (LA)",
+          "severity": 1,
+          "triggered_by": "compensation_pct"
+        },
+        {
+          "id": "legal_escalation",
+          "action": "Escalate unresolved cases to the legal cell",
+          "detail": "Three or more open disputes rarely clear through routine follow-up. Consolidate them and hand the set to the legal cell.",
+          "owner": "Legal cell",
+          "severity": 1,
+          "triggered_by": "open_litigations"
+        }
+      ]
     }
   },
   {
@@ -115,6 +161,8 @@
     "area": 67.8,
     "paf_count": 98,
     "current_stage": "3C",
+    "latitude": 16.5062,
+    "longitude": 80.648,
     "created_at": "2024-08-22T07:45:00Z",
     "prediction": {
       "risk_class": "Medium",
@@ -140,7 +188,9 @@
         }
       ],
       "model_version": "rule-based-placeholder-v0",
-      "is_mock_prediction": true
+      "is_mock_prediction": true,
+      "missing_inputs": [],
+      "recommendations": []
     }
   },
   {
@@ -151,6 +201,8 @@
     "area": 155.2,
     "paf_count": 276,
     "current_stage": "3H",
+    "latitude": 26.7922,
+    "longitude": 82.1998,
     "created_at": "2023-12-18T11:20:00Z",
     "prediction": {
       "risk_class": "High",
@@ -176,7 +228,9 @@
         }
       ],
       "model_version": "rule-based-placeholder-v0",
-      "is_mock_prediction": true
+      "is_mock_prediction": true,
+      "missing_inputs": [],
+      "recommendations": []
     }
   }
 ]

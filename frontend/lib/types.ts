@@ -20,17 +20,13 @@ export interface Recommendation {
   triggered_by: string;
 }
 
-// From GET /projects/{id}/predict. While `is_mock_prediction` is true this comes
-// from the interim rule in app/risk.py, not a trained model.
 export interface Prediction {
   risk_class: RiskLevel;
   probability: number;
   factors: RiskFactor[];
   model_version: string;
   is_mock_prediction: boolean;
-  // Inputs the model had no data for — a neutral value was substituted.
   missing_inputs: string[];
-  // Deterministic rule output, not model output.
   recommendations: Recommendation[];
 }
 
@@ -44,11 +40,10 @@ export interface Project {
   current_stage: AcquisitionStage | string;
   latitude: number | null;
   longitude: number | null;
-  created_at: string; // ISO 8601
+  created_at: string;
   prediction: Prediction;
 }
 
-// The only inputs an officer can move — what the What-If simulator exposes.
 export interface CurrentFeatures {
   days_in_current_stage: number;
   open_litigations: number;
@@ -119,4 +114,31 @@ export interface ProjectCreatePayload {
   current_stage?: string;
   latitude?: number | null;
   longitude?: number | null;
+}
+
+export interface ModelMetricsSummary {
+  model: string;
+  roc_auc: number;
+  pr_auc: number;
+  recall_delayed: number;
+  precision_delayed: number;
+  f1_delayed: number;
+}
+
+export interface ModelInfo {
+  status: "loaded" | "no_model";
+  model_version: string;
+  model_name?: string;
+  database_mode?: string;
+  trained_at?: string;
+  trained_on?: string | null;
+  n_train?: number;
+  features?: string[];
+  metrics?: {
+    selected?: ModelMetricsSummary;
+    baseline?: ModelMetricsSummary;
+    all_results?: ModelMetricsSummary[];
+  } | null;
+  disclaimer?: string;
+  note?: string;
 }

@@ -182,13 +182,14 @@ def main() -> None:
         # The rows above set project_id explicitly, and Postgres does not advance a
         # SERIAL sequence for supplied ids. Without this reset the next real INSERT
         # collides with an existing key and every "create project" fails.
-        db.execute(
-            text(
-                "SELECT setval(pg_get_serial_sequence('projects', 'project_id'), "
-                "COALESCE((SELECT MAX(project_id) FROM projects), 1))"
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            db.execute(
+                text(
+                    "SELECT setval(pg_get_serial_sequence('projects', 'project_id'), "
+                    "COALESCE((SELECT MAX(project_id) FROM projects), 1))"
+                )
             )
-        )
-        db.commit()
+            db.commit()
 
         print(f"Seeded {len(DEMO_PROJECTS)} synthetic projects.")
 

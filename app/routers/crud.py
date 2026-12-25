@@ -9,7 +9,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, selectinload
 
-from app.database import get_db
+from app.database import _NullSession, get_db
 from app.models import (
     AcquisitionStageHistory,
     AuditLog,
@@ -17,6 +17,7 @@ from app.models import (
     Litigation,
     Project,
 )
+from app.risk import _ensure_utc
 from app.schemas import (
     CompensationCreate,
     CompensationRecordOut,
@@ -35,6 +36,14 @@ router = APIRouter(prefix="/projects", tags=["crud"])
 STAGE_SEQUENCE = ["3A", "3C", "3D", "3G", "3H", "3E"]
 
 
+def _require_db(db: Session) -> None:
+    if isinstance(db, _NullSession):
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable. Set DATABASE_URL in .env or check local SQLite permissions.",
+        )
+
+
 def _audit(db: Session, action: str, entity_type: str, entity_id: int, details: dict) -> None:
     db.add(AuditLog(action=action, entity_type=entity_type, entity_id=entity_id, details=details))
 
@@ -48,6 +57,7 @@ def _load(db: Session):
 
 
 def _get_or_404(db: Session, project_id: int) -> Project:
+    _require_db(db)
     project = _load(db).filter(Project.project_id == project_id).first()
     if project is None:
         raise HTTPException(status_code=404, detail=f"Project {project_id} not found")
@@ -61,7 +71,7 @@ def _detail(project: Project) -> ProjectDetailOut:
         **project.__dict__,
         "prediction": score_project_auto(project),
         "current_features": current_features(project),
-        "stage_history": sorted(project.stage_history, key=lambda s: s.entered_at),
+        "stage_history": sorted(project.stage_history, key=lambda s: _ensure_utc(s.entered_at)),
         "litigations": project.litigations,
         "compensation_records": project.compensation_records,
     })
@@ -69,12 +79,11 @@ def _detail(project: Project) -> ProjectDetailOut:
 
 @router.post("", response_model=ProjectDetailOut, status_code=201)
 def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
+    _require_db(db)
     project = Project(**payload.model_dump())
     db.add(project)
     db.flush()
 
-    # A new project starts with its current stage open, so time-in-stage is measurable
-    # from day one. Without this the risk score has no timing signal at all.
     db.add(
         AcquisitionStageHistory(
             project_id=project.project_id,
@@ -94,7 +103,6 @@ def update_project(project_id: int, payload: ProjectUpdate, db: Session = Depend
     if not changes:
         raise HTTPException(status_code=400, detail="Provide at least one field to update")
 
-    # Changing current_stage here would desync it from stage_history; use /stages.
     if "current_stage" in changes and changes["current_stage"] != project.current_stage:
         raise HTTPException(
             status_code=400,
@@ -115,7 +123,7 @@ def update_project(project_id: int, payload: ProjectUpdate, db: Session = Depend
 def delete_project(project_id: int, db: Session = Depends(get_db)):
     project = _get_or_404(db, project_id)
     name = project.name
-    db.delete(project)  # cascades to history, litigation, compensation, predictions
+    db.delete(project)
     _audit(db, "delete_project", "project", project_id, {"name": name})
     db.commit()
 
@@ -127,15 +135,16 @@ def advance_stage(project_id: int, payload: StageAdvance, db: Session = Depends(
     if payload.stage == project.current_stage:
         raise HTTPException(status_code=400, detail=f"Project is already at stage {payload.stage}")
 
-    now = payload.entered_at or datetime.now(timezone.utc)
+    now = _ensure_utc(payload.entered_at) if payload.entered_at else datetime.now(timezone.utc)
     open_row = next((s for s in project.stage_history if s.exited_at is None), None)
     if open_row is not None:
-        if now < open_row.entered_at:
+        entered_utc = _ensure_utc(open_row.entered_at)
+        if now < entered_utc:
             raise HTTPException(
                 status_code=400, detail="entered_at is before the current stage started"
             )
         open_row.exited_at = now
-        open_row.days_in_stage = (now - open_row.entered_at).days
+        open_row.days_in_stage = (now - entered_utc).days
 
     db.add(AcquisitionStageHistory(project_id=project_id, stage=payload.stage, entered_at=now))
     project.current_stage = payload.stage
@@ -143,7 +152,7 @@ def advance_stage(project_id: int, payload: StageAdvance, db: Session = Depends(
     db.commit()
 
     refreshed = _get_or_404(db, project_id)
-    return sorted(refreshed.stage_history, key=lambda s: s.entered_at)
+    return sorted(refreshed.stage_history, key=lambda s: _ensure_utc(s.entered_at))
 
 
 @router.post("/{project_id}/litigation", response_model=LitigationOut, status_code=201)
@@ -153,7 +162,7 @@ def add_litigation(project_id: int, payload: LitigationCreate, db: Session = Dep
         project_id=project_id,
         status=payload.status,
         type=payload.type,
-        filed_at=payload.filed_at or datetime.now(timezone.utc),
+        filed_at=_ensure_utc(payload.filed_at) if payload.filed_at else datetime.now(timezone.utc),
     )
     db.add(row)
     _audit(db, "add_litigation", "litigation", project_id, {"type": payload.type})
@@ -166,6 +175,7 @@ def add_litigation(project_id: int, payload: LitigationCreate, db: Session = Dep
 def update_litigation(
     project_id: int, litigation_id: int, payload: LitigationUpdate, db: Session = Depends(get_db)
 ):
+    _require_db(db)
     row = (
         db.query(Litigation)
         .filter(Litigation.id == litigation_id, Litigation.project_id == project_id)
@@ -183,6 +193,7 @@ def update_litigation(
 
 @router.delete("/{project_id}/litigation/{litigation_id}", status_code=204)
 def delete_litigation(project_id: int, litigation_id: int, db: Session = Depends(get_db)):
+    _require_db(db)
     row = (
         db.query(Litigation)
         .filter(Litigation.id == litigation_id, Litigation.project_id == project_id)
@@ -197,7 +208,6 @@ def delete_litigation(project_id: int, litigation_id: int, db: Session = Depends
 
 @router.post("/{project_id}/compensation", response_model=CompensationRecordOut, status_code=201)
 def add_compensation(project_id: int, payload: CompensationCreate, db: Session = Depends(get_db)):
-    """Append a new disbursement reading. The most recent row is what scoring uses."""
     _get_or_404(db, project_id)
     row = CompensationRecord(project_id=project_id, compensation_pct=payload.compensation_pct)
     db.add(row)

@@ -44,34 +44,34 @@
     },
     {
       "model": "random_forest",
-      "roc_auc": 0.8969,
-      "pr_auc": 0.8519,
-      "recall_delayed": 0.7753,
-      "precision_delayed": 0.7393,
-      "f1_delayed": 0.7569,
+      "roc_auc": 0.8961,
+      "pr_auc": 0.851,
+      "recall_delayed": 0.8165,
+      "precision_delayed": 0.7195,
+      "f1_delayed": 0.7649,
       "confusion": {
-        "tn": 410,
-        "fp": 73,
-        "fn": 60,
-        "tp": 207
+        "tn": 398,
+        "fp": 85,
+        "fn": 49,
+        "tp": 218
       }
     },
     {
       "model": "xgboost",
-      "roc_auc": 0.9114,
-      "pr_auc": 0.8634,
-      "recall_delayed": 0.7416,
-      "precision_delayed": 0.7952,
-      "f1_delayed": 0.7674,
+      "roc_auc": 0.9104,
+      "pr_auc": 0.8626,
+      "recall_delayed": 0.7491,
+      "precision_delayed": 0.7937,
+      "f1_delayed": 0.7707,
       "confusion": {
-        "tn": 432,
-        "fp": 51,
-        "fn": 69,
-        "tp": 198
+        "tn": 431,
+        "fp": 52,
+        "fn": 67,
+        "tp": 200
       }
     }
   ],
-  "trained_at": "2026-08-27T03:26:32.166433+00:00",
+  "trained_at": "2026-12-25T19:38:30.402404+00:00",
   "trained_on": "synthetic",
   "delay_label": "statutory baseline, 1.5x threshold (PROVISIONAL)",
   "note": "Synthetic data \u2014 measures pipeline correctness, not real-world accuracy."

@@ -1,77 +1,105 @@
 {
   "selected": {
     "model": "logistic_regression",
-    "roc_auc": 0.9066,
-    "pr_auc": 0.8555,
-    "recall_delayed": 0.8352,
-    "precision_delayed": 0.7194,
-    "f1_delayed": 0.773,
+    "roc_auc": 0.8956,
+    "pr_auc": 0.8177,
+    "recall_delayed": 0.783,
+    "precision_delayed": 0.6996,
+    "f1_delayed": 0.739,
     "confusion": {
-      "tn": 396,
-      "fp": 87,
-      "fn": 44,
-      "tp": 223
+      "tn": 436,
+      "fp": 79,
+      "fn": 51,
+      "tp": 184
     }
   },
   "baseline": {
     "model": "logistic_regression",
-    "roc_auc": 0.9066,
-    "pr_auc": 0.8555,
-    "recall_delayed": 0.8352,
-    "precision_delayed": 0.7194,
-    "f1_delayed": 0.773,
+    "roc_auc": 0.8956,
+    "pr_auc": 0.8177,
+    "recall_delayed": 0.783,
+    "precision_delayed": 0.6996,
+    "f1_delayed": 0.739,
     "confusion": {
-      "tn": 396,
-      "fp": 87,
-      "fn": 44,
-      "tp": 223
+      "tn": 436,
+      "fp": 79,
+      "fn": 51,
+      "tp": 184
     }
   },
   "all_results": [
     {
       "model": "logistic_regression",
-      "roc_auc": 0.9066,
-      "pr_auc": 0.8555,
-      "recall_delayed": 0.8352,
-      "precision_delayed": 0.7194,
-      "f1_delayed": 0.773,
+      "roc_auc": 0.8956,
+      "pr_auc": 0.8177,
+      "recall_delayed": 0.783,
+      "precision_delayed": 0.6996,
+      "f1_delayed": 0.739,
       "confusion": {
-        "tn": 396,
-        "fp": 87,
-        "fn": 44,
-        "tp": 223
+        "tn": 436,
+        "fp": 79,
+        "fn": 51,
+        "tp": 184
       }
     },
     {
       "model": "random_forest",
-      "roc_auc": 0.8961,
-      "pr_auc": 0.851,
-      "recall_delayed": 0.8165,
-      "precision_delayed": 0.7195,
-      "f1_delayed": 0.7649,
+      "roc_auc": 0.8978,
+      "pr_auc": 0.8126,
+      "recall_delayed": 0.7617,
+      "precision_delayed": 0.7189,
+      "f1_delayed": 0.7397,
       "confusion": {
-        "tn": 398,
-        "fp": 85,
-        "fn": 49,
-        "tp": 218
+        "tn": 445,
+        "fp": 70,
+        "fn": 56,
+        "tp": 179
       }
     },
     {
       "model": "xgboost",
-      "roc_auc": 0.9104,
-      "pr_auc": 0.8626,
-      "recall_delayed": 0.7491,
-      "precision_delayed": 0.7937,
-      "f1_delayed": 0.7707,
+      "roc_auc": 0.9203,
+      "pr_auc": 0.8479,
+      "recall_delayed": 0.6894,
+      "precision_delayed": 0.7788,
+      "f1_delayed": 0.7314,
       "confusion": {
-        "tn": 431,
-        "fp": 52,
-        "fn": 67,
-        "tp": 200
+        "tn": 469,
+        "fp": 46,
+        "fn": 73,
+        "tp": 162
       }
     }
   ],
-  "trained_at": "2026-12-25T19:38:30.402404+00:00",
+  "regression": {
+    "target": "delay_days",
+    "mae_days": 25.2,
+    "interval": [
+      0.1,
+      0.9
+    ],
+    "interval_coverage": 0.7707,
+    "class_days_agreement": 0.8851,
+    "class_days_agreement_pooled": 0.6669,
+    "class_days_agreement_by_stage": {
+      "3H": 0.9078,
+      "3C": 0.8103,
+      "3E": 0.9562,
+      "3G": 0.9393,
+      "3A": 0.8113,
+      "3D": 0.9299
+    },
+    "agreement_note": "Measured within stage. The classifier target is relative to the stage baseline, the regressor target is absolute days, so a pooled correlation understates agreement. A card shows one project at one stage.",
+    "n_train": 2250,
+    "censoring": "none \u2014 synthetic projects all have an eventual duration"
+  },
+  "calibration": {
+    "method": "sigmoid",
+    "brier_raw": 0.1228,
+    "brier_calibrated": 0.117,
+    "auc_calibrated": 0.8956
+  },
+  "trained_at": "2026-12-25T20:02:57.410065+00:00",
   "trained_on": "synthetic",
   "delay_label": "statutory baseline, 1.5x threshold (PROVISIONAL)",
   "note": "Synthetic data \u2014 measures pipeline correctness, not real-world accuracy."

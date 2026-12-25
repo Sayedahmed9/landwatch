@@ -11,6 +11,14 @@ export interface RiskFactor {
   explanation: string;
 }
 
+export interface DelayEstimate {
+  lower_days: number;
+  median_days: number;
+  upper_days: number;
+  mae_days: number | null;
+  interval_coverage: number | null;
+}
+
 export interface Recommendation {
   id: string;
   action: string;
@@ -28,6 +36,7 @@ export interface Prediction {
   is_mock_prediction: boolean;
   missing_inputs: string[];
   recommendations: Recommendation[];
+  delay_estimate?: DelayEstimate | null;
 }
 
 export interface Project {
@@ -40,6 +49,7 @@ export interface Project {
   current_stage: AcquisitionStage | string;
   latitude: number | null;
   longitude: number | null;
+  rehabilitation_progress_pct: number | null;
   created_at: string;
   prediction: Prediction;
 }
@@ -48,14 +58,19 @@ export interface CurrentFeatures {
   days_in_current_stage: number;
   open_litigations: number;
   compensation_pct: number;
+  rehabilitation_progress_pct?: number;
 }
 
 export interface StageHistoryRow {
   id: number;
   stage: string;
+  label: string;
   entered_at: string;
   exited_at: string | null;
   days_in_stage: number | null;
+  expected_days: number;
+  elapsed_days: number;
+  days_vs_baseline: number;
 }
 
 export interface LitigationRow {
@@ -114,6 +129,7 @@ export interface ProjectCreatePayload {
   current_stage?: string;
   latitude?: number | null;
   longitude?: number | null;
+  rehabilitation_progress_pct?: number | null;
 }
 
 export interface ModelMetricsSummary {

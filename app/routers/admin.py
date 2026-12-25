@@ -15,7 +15,8 @@ METRICS_PATH = Path(os.getenv("MODEL_METRICS", str(_REPO_ROOT / "ml" / "artifact
 
 @router.get("/model")
 def model_info():
-    """Current model version, training date, DB mode, and evaluation metrics."""
+    """Current model version, training date, DB mode, baselines, and evaluation metrics."""
+    from app.stages import BASELINE_SOURCE, STAGE_EXPECTED_DAYS
     artifact = trained_model.load_artifact()
     db_mode = get_db_mode()
     if artifact is None:
@@ -41,6 +42,8 @@ def model_info():
         "trained_on": artifact["trained_on"],
         "n_train": artifact["n_train"],
         "features": artifact["features"],
+        "stage_baselines": STAGE_EXPECTED_DAYS,
+        "baseline_source": BASELINE_SOURCE,
         "metrics": metrics,
         "disclaimer": (
             "Trained on SYNTHETIC data. These metrics show the pipeline works; they are "

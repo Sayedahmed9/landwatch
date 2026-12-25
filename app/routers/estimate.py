@@ -20,6 +20,7 @@ TYPICAL = {
     "days_in_current_stage": 0.0,
     "expected_litigations": 1.0,
     "planned_compensation_pct": 58.0,
+    "planned_rehabilitation_pct": 49.0,
 }
 
 ESTIMATE_DISCLAIMER = (
@@ -56,6 +57,7 @@ def score_new_project(payload: NewProjectScoreRequest, db: Session = Depends(get
             "open_litigations": float(values["expected_litigations"]),
             "resolved_litigations": 0.0,
             "compensation_pct": float(values["planned_compensation_pct"]),
+            "rehabilitation_progress_pct": float(values["planned_rehabilitation_pct"]),
             "prior_stage_avg_days": 0.0,
             "days_in_current_stage": float(values["days_in_current_stage"]),
             "stage_overrun_ratio": round(values["days_in_current_stage"] / expected, 3)

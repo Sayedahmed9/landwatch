@@ -2,127 +2,65 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ProjectTable } from "@/components/ProjectTable";
+import { DashboardStats } from "@/components/DashboardStats";
+import { HighRiskTable } from "@/components/HighRiskTable";
+import { PhotoFrame } from "@/components/PhotoFrame";
+import { ProjectCard } from "@/components/ProjectCard";
+import { RiskOverview } from "@/components/RiskOverview";
 import { RISK_ORDER } from "@/components/RiskBadge";
 import { fetchModelInfo, fetchProjects } from "@/lib/api";
+import { IMAGES } from "@/lib/assets";
 import type { ModelInfo, Project } from "@/lib/types";
 
-export default function RiskDashboard() {
+export default function DashboardPage() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [source, setSource] = useState<"api" | "mock" | null>(null);
   const [modelInfo, setModelInfo] = useState<ModelInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [filterSector, setFilterSector] = useState<string>("all");
-  const [filterStage, setFilterStage] = useState<string>("all");
-  const [filterLocation, setFilterLocation] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<"risk" | "created_at" | "name">("risk");
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([fetchProjects(), fetchModelInfo()])
       .then(([{ projects, source }, info]) => {
-        if (!cancelled) {
-          setProjects(projects);
-          setSource(source);
-          setModelInfo(info);
-        }
+        if (cancelled) return;
+        setProjects(projects);
+        setSource(source);
+        setModelInfo(info);
       })
-      .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      });
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const sectors = useMemo(
-    () => Array.from(new Set((projects ?? []).map((p) => p.sector))).sort(),
-    [projects]
-  );
-  const stages = useMemo(
-    () => Array.from(new Set((projects ?? []).map((p) => p.current_stage))).sort(),
-    [projects]
-  );
-  const locations = useMemo(
-    () => Array.from(new Set((projects ?? []).map((p) => p.location))).sort(),
-    [projects]
-  );
-
-  const summary = useMemo(() => {
-    const list = projects ?? [];
-    const total = list.length;
-    const highRisk = list.filter(
-      (p) => p.prediction.risk_class === "Critical" || p.prediction.risk_class === "High"
-    ).length;
-    const avgProb = total
-      ? Math.round((list.reduce((acc, p) => acc + p.prediction.probability, 0) / total) * 100)
-      : 0;
-    const totalPafs = list.reduce((acc, p) => acc + (p.paf_count ?? 0), 0);
-    return { total, highRisk, avgProb, totalPafs };
-  }, [projects]);
-
-  const filteredAndSorted = useMemo(() => {
+  const ranked = useMemo(() => {
     if (!projects) return [];
-    const q = search.trim().toLowerCase();
-    let out = [...projects];
-    if (q) {
-      out = out.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.location.toLowerCase().includes(q) ||
-          p.sector.toLowerCase().includes(q)
-      );
-    }
-    if (filterSector !== "all") out = out.filter((p) => p.sector === filterSector);
-    if (filterStage !== "all") out = out.filter((p) => p.current_stage === filterStage);
-    if (filterLocation !== "all") out = out.filter((p) => p.location === filterLocation);
-
-    if (sortBy === "risk") {
-      out.sort(
-        (a, b) =>
-          (RISK_ORDER[b.prediction.risk_class] ?? 0) -
-            (RISK_ORDER[a.prediction.risk_class] ?? 0) ||
-          b.prediction.probability - a.prediction.probability
-      );
-    } else if (sortBy === "created_at") {
-      out.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-    } else if (sortBy === "name") {
-      out.sort((a, b) => a.name.localeCompare(b.name));
-    }
-    return out;
-  }, [projects, search, filterSector, filterStage, filterLocation, sortBy]);
+    return [...projects].sort(
+      (a, b) =>
+        (RISK_ORDER[b.prediction.risk_class] ?? 0) -
+          (RISK_ORDER[a.prediction.risk_class] ?? 0) ||
+        b.prediction.probability - a.prediction.probability
+    );
+  }, [projects]);
 
   if (error) {
     return (
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-          <p className="font-semibold">Failed to load projects</p>
+      <main className="mx-auto max-w-7xl px-6 py-8">
+        <div className="rounded-card border border-risk-critical/30 bg-risk-criticalBg p-6 text-sm text-risk-critical">
+          <p className="font-semibold">Could not load the portfolio</p>
           <p className="mt-1">{error}</p>
-          <p className="mt-3 text-xs text-red-600">
-            Expected: <code>GET /projects</code>. Check FastAPI is running or verify{" "}
-            <code>/mock-projects.json</code> exists.
+          <p className="mt-3 text-xs opacity-80">
+            The monitoring API is not responding. Start it with{" "}
+            <code className="rounded bg-cream-surface px-1 py-0.5">
+              uvicorn app.main:app --port 8000
+            </code>
+            .
           </p>
         </div>
       </main>
     );
   }
 
-  if (projects === null) {
-    return (
-      <main className="mx-auto max-w-6xl space-y-4 px-6 py-8">
-        <div className="h-8 w-48 animate-pulse rounded bg-slate-200" />
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-24 animate-pulse rounded-xl bg-slate-100" />
-          ))}
-        </div>
-        <div className="h-64 animate-pulse rounded-xl bg-slate-100" />
-      </main>
-    );
-  }
-
-  const selectedMetrics = modelInfo?.metrics?.selected;
   const dbLabel =
     modelInfo?.database_mode === "postgresql"
       ? "PostgreSQL"
@@ -131,170 +69,112 @@ export default function RiskDashboard() {
       : null;
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Risk Dashboard</h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-600">
-            Ranked list of acquisition projects with current delay risk. Data is{" "}
-            <span className="font-medium text-amber-700">synthetic/demo</span> until validated
-            records are ingested (PRD §8).
+    <main>
+      <PhotoFrame slot={IMAGES.dashboardHero} drawnScale="h-56">
+        <div className="mx-auto max-w-7xl px-6 py-16 sm:py-24">
+          <p className="lw-rise lw-d1 font-mono text-[10px] uppercase tracking-[0.2em] text-white/60">
+            Ministry of Road Transport &amp; Highways · Prototype
           </p>
-          <p className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
-            <span className="h-2 w-2 rounded-full bg-amber-500" />
-            {source === "api" ? "Live API" : "Mock JSON"}
-            {dbLabel ? ` · ${dbLabel}` : ""}
-            {modelInfo ? ` · Model: ${modelInfo.model_version}` : ""}
+          <h1 className="lw-rise lw-d2 mt-4 max-w-2xl text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl">
+            Transparent land acquisition.
+            <br />
+            Timely infrastructure.
+          </h1>
+          <p className="lw-rise lw-d3 mt-4 max-w-xl text-sm leading-relaxed text-white/75">
+            Real-time monitoring and AI-driven insights for delay risk prediction and
+            decision support across National Highway acquisition.
           </p>
-        </div>
-        <div className="flex flex-col items-start gap-2 sm:items-end">
-          <Link
-            href="/projects/new"
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700"
-          >
-            + Assess a new site
-          </Link>
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <span>{filteredAndSorted.length} shown</span>
-            <span className="h-3 w-px bg-slate-200" />
-            <a href="/mock-projects.json" target="_blank" className="underline hover:text-slate-700">
-              View mock JSON
-            </a>
+          <div className="lw-rise lw-d4 mt-7 flex flex-wrap gap-3">
+            <Link
+              href="/projects"
+              className="rounded bg-cream-surface px-5 py-2.5 text-sm font-semibold text-forest-800 transition-colors hover:bg-white"
+            >
+              View projects
+            </Link>
+            <Link
+              href="/map"
+              className="rounded border border-white/30 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+            >
+              Map view
+            </Link>
           </div>
         </div>
-      </div>
+      </PhotoFrame>
 
-      {/* Summary KPI cards */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Tracked projects</p>
-          <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{summary.total}</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Critical / High risk</p>
-          <p className="mt-1 text-2xl font-bold tracking-tight text-orange-600">{summary.highRisk}</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Average risk score</p>
-          <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{summary.avgProb}%</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Affected families</p>
-          <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-            {summary.totalPafs.toLocaleString("en-IN")}
-          </p>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <label className="flex min-w-[190px] flex-1 flex-col gap-1 text-xs font-medium text-slate-600">
-          Search
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Name, district, or sector…"
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-          Sector
-          <select
-            value={filterSector}
-            onChange={(e) => setFilterSector(e.target.value)}
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900"
-          >
-            <option value="all">All sectors</option>
-            {sectors.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-          Stage (3A→3E)
-          <select
-            value={filterStage}
-            onChange={(e) => setFilterStage(e.target.value)}
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900"
-          >
-            <option value="all">All stages</option>
-            {stages.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-          Location
-          <select
-            value={filterLocation}
-            onChange={(e) => setFilterLocation(e.target.value)}
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900"
-          >
-            <option value="all">All locations</option>
-            {locations.map((l) => (
-              <option key={l} value={l}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-          Sort by
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900"
-          >
-            <option value="risk">Risk (Critical → Low)</option>
-            <option value="created_at">Newest</option>
-            <option value="name">Name (A→Z)</option>
-          </select>
-        </label>
-        {(search || filterSector !== "all" || filterStage !== "all" || filterLocation !== "all") && (
-          <button
-            onClick={() => {
-              setSearch("");
-              setFilterSector("all");
-              setFilterStage("all");
-              setFilterLocation("all");
-            }}
-            className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
-          >
-            Clear
-          </button>
-        )}
-      </div>
-
-      <ProjectTable projects={filteredAndSorted} />
-
-      {/* Dynamic model disclosure footnote */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600">
-        <p className="font-semibold text-slate-800">About the risk scores</p>
-        <p className="mt-1">
-          {modelInfo?.status === "loaded" && selectedMetrics ? (
-            <>
-              Currently served by{" "}
-              <code className="rounded bg-slate-100 px-1 py-0.5">{modelInfo.model_version}</code>{" "}
-              (ROC-AUC {selectedMetrics.roc_auc.toFixed(3)}, delayed-class recall{" "}
-              {(selectedMetrics.recall_delayed * 100).toFixed(1)}%) with SHAP factor explanations.{" "}
-            </>
-          ) : (
-            <>
-              Currently served by{" "}
-              <code className="rounded bg-slate-100 px-1 py-0.5">
-                {modelInfo?.model_version ?? "mock fallback"}
-              </code>
-              .{" "}
-            </>
-          )}
-          All models and project records use <strong>synthetic data</strong> — they demonstrate the
-          end-to-end pipeline and do not claim real-world predictive accuracy (PRD §8).
+      <div className="mx-auto max-w-7xl space-y-6 px-6 py-7">
+        <p className="flex flex-wrap items-center gap-2 text-[11px] text-ink-3">
+          <span className="inline-flex items-center gap-1.5 rounded bg-risk-mediumBg px-2 py-1 font-medium text-risk-medium ring-1 ring-risk-medium/20">
+            <span className="h-1.5 w-1.5 rounded-full bg-risk-medium" />
+            Synthetic data
+          </span>
+          <span>
+            {source === "api" ? "Live monitoring API" : "Offline sample"}
+            {dbLabel ? ` · ${dbLabel}` : ""}
+            {modelInfo ? ` · Model: ${modelInfo.model_version}` : ""} · figures below are computed
+            from the projects on record.
+          </span>
         </p>
+
+        {projects === null ? (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="h-24 animate-pulse rounded-card bg-cream-deep" />
+              ))}
+            </div>
+            <div className="h-64 animate-pulse rounded-card bg-cream-deep" />
+          </div>
+        ) : (
+          <>
+            <DashboardStats projects={projects} />
+
+            <div className="grid gap-5 lg:grid-cols-[20rem_1fr]">
+              <RiskOverview projects={projects} />
+              <HighRiskTable projects={projects} />
+            </div>
+
+            <PhotoFrame slot={IMAGES.predictionBanner} className="rounded-card" drawnScale="h-48">
+              <div className="flex flex-col gap-5 px-7 py-10 md:flex-row md:items-center md:justify-between">
+                <div className="max-w-xl">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-white/60">
+                    Decision support
+                  </p>
+                  <h2 className="mt-2.5 text-xl font-bold tracking-tight text-white sm:text-2xl">
+                    AI-powered delay risk prediction
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-white/75">
+                    Identify potential delays early and take proactive action to keep
+                    infrastructure projects on track. Every prediction shows the factors
+                    behind it and the officer who owns the response.
+                  </p>
+                </div>
+                <Link
+                  href="/projects/new"
+                  className="shrink-0 self-start rounded bg-cream-surface px-5 py-2.5 text-sm font-semibold text-forest-800 transition-colors hover:bg-white md:self-auto"
+                >
+                  Analyse a new site →
+                </Link>
+              </div>
+            </PhotoFrame>
+
+            <div>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-semibold text-ink">Portfolio</h2>
+                <Link
+                  href="/projects"
+                  className="text-xs font-semibold text-forest-600 hover:underline"
+                >
+                  Filter and sort →
+                </Link>
+              </div>
+              <div className="mt-3 grid gap-4 xl:grid-cols-2">
+                {ranked.slice(0, 4).map((p) => (
+                  <ProjectCard key={p.project_id} project={p} />
+                ))}
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </main>
   );

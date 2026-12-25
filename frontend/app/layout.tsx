@@ -20,7 +20,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <p>
               LANDWATCH · SIH26017 · Decision support for a human officer, not a decision-maker.
             </p>
-            <p>All data shown is synthetic and labelled as such.</p>
+            <p>
+              Made by <span className="font-medium text-slate-700">Sayed Ahmed</span> · All data
+              shown is synthetic and labelled as such.
+            </p>
           </div>
         </footer>
       </body>
